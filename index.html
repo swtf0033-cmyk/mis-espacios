@@ -1562,22 +1562,32 @@ function syncAllToSupabase(){
   // Send in chunks of 15 to avoid payload limits
   var CHUNK=15,chunks=[],done=0,errs=0;
   for(var ci=0;ci<batch.length;ci+=CHUNK)chunks.push(batch.slice(ci,ci+CHUNK));
+  var firstErrMsg="";
   function sendChunk(idx){
     if(idx>=chunks.length){
-      setSyncStatus(errs?"err":"ok",errs?"⚠ "+errs+" errores al subir":"✓ Subidas "+total+" entradas");
+      if(errs){setSyncStatus("err","⚠ "+errs+" errores — "+firstErrMsg);}
+      else{setSyncStatus("ok","✓ Subidas "+total+" entradas");}
       return;
     }
     fetch(SB_URL+"/rest/v1/app_data",{
       method:"POST",
-      headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates"}),
+      headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates","Accept":"application/json"}),
       body:JSON.stringify(chunks[idx])
     }).then(function(r){
-      if(!r.ok)errs+=chunks[idx].length;
+      if(!r.ok){
+        return r.text().then(function(t){
+          errs+=chunks[idx].length;done+=chunks[idx].length;
+          if(!firstErrMsg)firstErrMsg="HTTP "+r.status+": "+t.slice(0,50);
+          setSyncStatus("syncing","Subidas "+done+"/"+total+"...");
+          sendChunk(idx+1);
+        });
+      }
       done+=chunks[idx].length;
       setSyncStatus("syncing","Subidas "+done+"/"+total+"...");
       sendChunk(idx+1);
-    }).catch(function(){
+    }).catch(function(e){
       errs+=chunks[idx].length;done+=chunks[idx].length;
+      if(!firstErrMsg)firstErrMsg="Red: "+(e&&e.message?e.message.slice(0,40):"sin conexión");
       setSyncStatus("syncing","Subidas "+done+"/"+total+"...");
       sendChunk(idx+1);
     });
