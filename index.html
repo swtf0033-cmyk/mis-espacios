@@ -1129,7 +1129,8 @@ label.switch-btn:hover{background:var(--acc-d2);color:var(--txt)}
 
     <!-- TAB 1: PLANIFICACIÓN -->
     <div class="eval-panel" id="ptab1">
-      <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:12px;gap:8px">
+        <button class="btn btn-c" id="compare-evs-btn" style="font-size:12px;padding:7px 18px;gap:6px;display:none" onclick="compareEvals()">📊 Comparar evaluaciones</button>
         <button class="btn btn-p" style="font-size:12px;padding:7px 18px;gap:6px" onclick="exportPerfil()">📄 Exportar PDF</button>
       </div>
       <!-- TEST DE 1RM -->
@@ -3332,6 +3333,8 @@ function openProfile(id){
     pill.style.display="none";
     el("prof-cycle-section").style.display="none";
   }
+  var cmpBtn=el("compare-evs-btn");
+  if(cmpBtn){var _cmpEvs=lsGet("evals-"+id,[]);cmpBtn.style.display=_cmpEvs.length>=2?"inline-flex":"none";}
   setProfTab(0);
   el("prof-overlay").classList.add("on");
 }
@@ -4618,6 +4621,104 @@ function printEval(){
   rpr.style.display="block";
   window.print();
   setTimeout(function(){rpr.style.display="none";},1000);
+}
+function compareEvals(){
+  if(!profileStudentId)return;
+  var s=state.students.find(function(x){return x.id===profileStudentId;})||{};
+  var evs=lsGet("evals-"+profileStudentId,[]);
+  if(evs.length<2){alert("Se necesitan al menos 2 evaluaciones para comparar");return;}
+  var ev2=evs[0],ev1=evs[1];
+  function mkDelta(a,b,lB,neu){
+    var a2=parseFloat(a),b2=parseFloat(b);
+    if(isNaN(a2)||isNaN(b2))return{txt:'—',cls:'dx'};
+    var d=Math.round((b2-a2)*10)/10;
+    var sign=d>0?'+':'';
+    if(neu)return{txt:sign+d,cls:'dn'};
+    if(a2!==0&&Math.abs(d/a2*100)<0.8)return{txt:sign+d,cls:'dn'};
+    var good=(lB?d<0:d>0);
+    return{txt:sign+d,cls:good?'dg':'db'};
+  }
+  var alt2=parseFloat(ev2.altura)||parseFloat(s.height)||0;if(alt2>0&&alt2<3)alt2=Math.round(alt2*100);
+  var p2=parseFloat(ev2.peso),p1=parseFloat(ev1.peso);
+  var g2=parseFloat(ev2.grasa),g1=parseFloat(ev1.grasa);
+  var mm2=(!isNaN(p2)&&!isNaN(g2))?Math.round(p2*(1-g2/100)*10)/10:null;
+  var mm1=(!isNaN(p1)&&!isNaN(g1))?Math.round(p1*(1-g1/100)*10)/10:null;
+  var imc2=alt2>0&&!isNaN(p2)?Math.round(p2/(alt2/100)/(alt2/100)*10)/10:null;
+  var imc1=alt2>0&&!isNaN(p1)?Math.round(p1/(alt2/100)/(alt2/100)*10)/10:null;
+  var BODY=[
+    {l:'Peso',u:'kg',a:ev1.peso,b:ev2.peso,lB:true,neu:false},
+    {l:'% Grasa corporal',u:'%',a:ev1.grasa,b:ev2.grasa,lB:true,neu:false},
+    {l:'Masa magra',u:'kg',a:mm1,b:mm2,lB:false,neu:false},
+    {l:'IMC',u:'',a:imc1,b:imc2,lB:true,neu:false},
+  ];
+  var CIRC=[
+    {l:'Cintura',u:'cm',a:ev1.cin,b:ev2.cin,lB:true,neu:false},
+    {l:'Cadera',u:'cm',a:ev1.cad,b:ev2.cad,lB:true,neu:true},
+    {l:'Pecho',u:'cm',a:ev1.pecho,b:ev2.pecho,lB:false,neu:true},
+    {l:'Bicep',u:'cm',a:ev1.bicep,b:ev2.bicep,lB:false,neu:false},
+    {l:'Muslo',u:'cm',a:ev1.muslo,b:ev2.muslo,lB:true,neu:true},
+    {l:'Gluteo',u:'cm',a:ev1.glut,b:ev2.glut,lB:true,neu:true},
+    {l:'Pantorrilla',u:'cm',a:ev1.pant,b:ev2.pant,lB:false,neu:true},
+  ].filter(function(r){return r.a||r.b;});
+  var TESTS=[
+    {l:'Flexiones',u:'reps',a:ev1.testPush,b:ev2.testPush,lB:false,neu:false},
+    {l:'Sit & Reach',u:'cm',a:ev1.testSR,b:ev2.testSR,lB:false,neu:false},
+    {l:'Abdominales (1 min)',u:'reps',a:ev1.testSit,b:ev2.testSit,lB:false,neu:false},
+    {l:'Sentadillas',u:'reps',a:ev1.testSq,b:ev2.testSq,lB:false,neu:false},
+  ].filter(function(r){return r.a||r.b;});
+  function mkRow(r){
+    var d=mkDelta(r.a,r.b,r.lB,r.neu);
+    var fmt=function(v,u){return v!=null&&v!==''&&!isNaN(parseFloat(v))?parseFloat(v)+(u?' '+u:''):'—';};
+    return'<tr><td class="mn">'+r.l+'</td><td class="vl">'+fmt(r.a,r.u)+'</td><td class="vl">'+fmt(r.b,r.u)+'</td><td class="dl '+d.cls+'">'+(d.txt!=='—'?d.txt+(r.u?' '+r.u:''):d.txt)+'</td></tr>';
+  }
+  function tbl(rows,title){
+    if(!rows.length)return'';
+    return'<div class="sec">'+title+'</div>'
+      +'<table><thead><tr><th class="mh">Metrica</th><th class="e1">'+ev1.date+'</th><th class="e2">'+ev2.date+' ★</th><th class="dh">Cambio</th></tr></thead>'
+      +'<tbody>'+rows.map(mkRow).join('')+'</tbody></table>';
+  }
+  var msgs=[];
+  var gd=mkDelta(ev1.grasa,ev2.grasa,true,false);
+  if(gd.cls==='dg')msgs.push('✅ Redujo su % de grasa en '+Math.abs(parseFloat(gd.txt))+' puntos — la composicion corporal mejoro.');
+  else if(gd.cls==='db')msgs.push('⚠️ El % de grasa subio '+Math.abs(parseFloat(gd.txt))+' puntos. Revisar adherencia al plan nutricional.');
+  var pd=mkDelta(ev1.peso,ev2.peso,true,false);
+  if(pd.cls==='dg')msgs.push('✅ Bajo '+Math.abs(parseFloat(pd.txt))+' kg de peso total.');
+  if(mm1&&mm2){var mmd=Math.round((mm2-mm1)*10)/10;if(mmd>=0.3)msgs.push('💪 La masa magra aumento '+mmd+' kg — senal de ganancia muscular.');}
+  var cd=mkDelta(ev1.cin,ev2.cin,true,false);
+  if(cd.cls==='dg')msgs.push('📐 La cintura redujo '+Math.abs(parseFloat(cd.txt))+' cm — señal positiva de perdida de grasa abdominal.');
+  if(ev2.testPush&&ev1.testPush&&parseFloat(ev2.testPush)>parseFloat(ev1.testPush))msgs.push('🏋️ Mejoro en flexiones de '+ev1.testPush+' a '+ev2.testPush+' reps.');
+  if(!msgs.length)msgs.push('El progreso no siempre es lineal. Continua con el plan y la proxima evaluacion mostrara los resultados.');
+  var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Comparacion — '+s.name+'</title>'
+    +'<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">'
+    +'<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,sans-serif;background:#fff;color:#111;font-size:13px;padding:32px;max-width:800px;margin:0 auto}'
+    +'.hdr{text-align:center;border-bottom:2px solid #C8102E;padding-bottom:18px;margin-bottom:22px}'
+    +'.brand{font-family:Oswald,sans-serif;font-size:16px;letter-spacing:3px;color:#C8102E;text-transform:uppercase}'
+    +'.sname{font-family:Oswald,sans-serif;font-size:28px;font-weight:700;margin:8px 0 4px}.sub{font-size:12px;color:#888}'
+    +'.sec{font-family:Oswald,sans-serif;font-size:13px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#C8102E;margin:20px 0 10px;border-bottom:1px solid #eee;padding-bottom:6px}'
+    +'table{width:100%;border-collapse:collapse;margin-bottom:4px}'
+    +'th{padding:8px 12px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em}'
+    +'th.mh{text-align:left;color:#888;width:32%}th.e1{background:#555;color:#fff;text-align:center;width:23%;border-radius:4px 0 0 4px}'
+    +'th.e2{background:#111;color:#fff;text-align:center;width:23%;border-radius:0 4px 4px 0}th.dh{text-align:center;width:22%;color:#888}'
+    +'td{padding:9px 12px;border-bottom:1px solid #f2f2f2}'
+    +'td.mn{font-size:12px;color:#555}td.vl{text-align:center;font-weight:700;font-size:14px}td.dl{text-align:center;font-weight:700;font-size:13px}'
+    +'.dg{color:#16a34a}.db{color:#dc2626}.dn{color:#ca8a04}.dx{color:#bbb}'
+    +'.sum{background:#f9f9f9;border-left:4px solid #C8102E;border-radius:0 4px 4px 0;padding:16px 20px;margin-top:20px}'
+    +'.sum p{font-size:13px;line-height:1.9;color:#333;margin-bottom:2px}'
+    +'.foot{text-align:center;margin-top:26px;padding-top:14px;border-top:1px solid #eee;font-size:10px;color:#ccc}'
+    +'@media print{body{padding:0}@page{margin:15mm size:A4}}</style></head><body>'
+    +'<div class="hdr"><div class="brand">INAMOVIBLE · Reporte de Progreso</div>'
+    +'<div class="sname">'+s.name+'</div>'
+    +'<div class="sub">'+(s.objective?s.objective+' &nbsp;·&nbsp; ':'')+'Comparacion de evaluaciones</div></div>'
+    +tbl(BODY,'Composicion corporal')
+    +tbl(CIRC,'Medidas circunferenciales')
+    +tbl(TESTS,'Tests fisicos')
+    +'<div class="sum"><p>'+msgs.join('</p><p>')+'</p></div>'
+    +'<div class="foot">Generado por Mis Espacios INAMOVIBLE &nbsp;·&nbsp; '+new Date().toLocaleDateString("es-CO")+'</div>'
+    +'</body></html>';
+  var w=window.open("","_blank","width=820,height=960");
+  if(!w){alert("Permite ventanas emergentes para exportar");return;}
+  w.document.write(html);w.document.close();
+  setTimeout(function(){w.print();},700);
 }
 function eDot(n){
   var f=el("ep"+n+"a");if(!f)return;
