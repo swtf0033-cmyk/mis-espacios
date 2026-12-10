@@ -378,6 +378,10 @@ a.sel-card{display:block;text-decoration:none;color:inherit}
   .student-card{padding:12px}
   .sb-nav .ni span{display:none}
   .ni{padding:10px 8px}
+  .stu-stat{display:none!important}
+  .row-item{flex-wrap:wrap;gap:8px}
+  .row-item .badge{font-size:9px;padding:2px 7px}
+  .row-item .row-actions .btn-icon.s-del{display:none}
 }
 /* Radio-driven navigation — 100% CSS, cero JavaScript necesario para show/hide */
 #nav-home,#nav-fit,#nav-agency,#nav-personal{display:none}
@@ -1530,26 +1534,25 @@ function lsGet(k,d){try{var v=JSON.parse(localStorage.getItem(LSK+k));return v!=
 function lsSave(k,v){try{localStorage.setItem(LSK+k,JSON.stringify(v));sbPush(LSK+k,v);}catch(e){}}
 function genId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
 
-// ── Sincronizar TODO el localStorage a Supabase (migración histórica) ──
+// ── Sincronizar TODO el localStorage a Supabase ──
 function syncAllToSupabase(){
-  var keys=[];
-  for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.startsWith(LSK))keys.push(k);}
-  if(!keys.length){alert("No hay datos locales para sincronizar.");return;}
-  setSyncStatus("syncing","Subiendo "+keys.length+" entradas...");
-  var done=0,errs=0;
-  keys.forEach(function(k){
-    var val;try{val=JSON.parse(localStorage.getItem(k));}catch(e){done++;return;}
-    fetch(SB_URL+"/rest/v1/app_data",{
-      method:"POST",
-      headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates"}),
-      body:JSON.stringify({key:k,value:val,updated_at:new Date().toISOString()})
-    }).then(function(r){if(!r.ok)errs++;}).catch(function(){errs++;}).finally(function(){
-      done++;
-      if(done===keys.length){
-        setSyncStatus("ok","✓ Subidas "+(keys.length-errs)+" entradas"+(errs?" ("+errs+" errores)":""));
-      }
-    });
-  });
+  var batch=[];
+  for(var i=0;i<localStorage.length;i++){
+    var k=localStorage.key(i);
+    if(k&&k.startsWith(LSK)){
+      try{var v=JSON.parse(localStorage.getItem(k));if(v!==null)batch.push({key:k,value:v,updated_at:new Date().toISOString()});}catch(e){}
+    }
+  }
+  if(!batch.length){alert("No hay datos locales para sincronizar.");return;}
+  setSyncStatus("syncing","Subiendo "+batch.length+" entradas...");
+  fetch(SB_URL+"/rest/v1/app_data",{
+    method:"POST",
+    headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates"}),
+    body:JSON.stringify(batch)
+  }).then(function(r){
+    if(r.ok){setSyncStatus("ok","✓ Subidas "+batch.length+" entradas");}
+    else{r.text().then(function(t){setSyncStatus("err","⚠ Error "+r.status+": "+t.slice(0,60));});}
+  }).catch(function(){setSyncStatus("err","⚠ Sin conexión — intenta más tarde");});
 }
 
 // ── SHA-256 (para portales) ──
@@ -1794,8 +1797,8 @@ function renderStudents(){
       '<div class="cap" style="background:var(--acc-d);color:var(--acc);width:40px;height:40px;font-size:14px">'+mkInitials(s.name)+'</div>'+
       '<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+s.name+(s.birthday&&s.birthday.startsWith(todayDDMM)?" 🎂":"")+(s.appUser?'<span style="background:rgba(200,16,46,.18);color:var(--acc);font-size:9px;font-weight:700;padding:1px 5px;border-radius:3px;margin-left:6px;letter-spacing:.04em;font-family:Oswald,sans-serif">APP</span>':"")+'</div>'+
       '<div style="font-size:11px;color:var(--txt2);margin-top:2px">'+(s.objective||'')+(s.months?' &middot; '+s.months+' meses':'')+' &middot; '+bodyInfo+'</div></div>'+
-      '<div style="text-align:right;margin-right:8px"><div style="font-family:Oswald,sans-serif;font-weight:700;font-size:18px;color:var(--acc)">'+(s.progress||0)+'%</div><div style="font-size:10px;color:var(--txt2)">progreso</div></div>'+
-      '<div style="text-align:right;margin-right:10px"><div style="font-family:Oswald,sans-serif;font-weight:700;font-size:16px">'+fatTxt+'</div><div style="font-size:10px;color:var(--txt2)">grasa</div></div>'+
+      '<div class="stu-stat" style="text-align:right;margin-right:8px"><div style="font-family:Oswald,sans-serif;font-weight:700;font-size:18px;color:var(--acc)">'+(s.progress||0)+'%</div><div style="font-size:10px;color:var(--txt2)">progreso</div></div>'+
+      '<div class="stu-stat" style="text-align:right;margin-right:10px"><div style="font-family:Oswald,sans-serif;font-weight:700;font-size:16px">'+fatTxt+'</div><div style="font-size:10px;color:var(--txt2)">grasa</div></div>'+
       '<span class="badge '+pc+'">'+s.payStatus+'</span>'+
       '<div class="row-actions">'+
         telBtn+
