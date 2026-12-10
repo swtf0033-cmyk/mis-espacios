@@ -591,7 +591,7 @@ label.switch-btn:hover{background:var(--acc-d2);color:var(--txt)}
         </div>
       </div>
       <div class="view" id="fit-alumnos">
-        <div class="ct" style="margin-bottom:10px">Alumnos<button class="btn-sm fit-btn-add">+ Agregar</button></div>
+        <div class="ct" style="margin-bottom:10px">Alumnos<button class="btn-sm fit-btn-add">+ Agregar</button><button class="btn-sm" id="btn-merge-students" style="margin-left:6px;background:rgba(168,85,247,.12);border:1px solid rgba(168,85,247,.3);color:#A855F7">⇄ Fusionar</button></div>
         <div id="bday-banner" style="display:none"></div>
         <input class="students-search" id="students-search" type="text" placeholder="🔍 Buscar alumno..." oninput="renderStudents()">
         <div id="students-list"></div>
@@ -889,6 +889,34 @@ label.switch-btn:hover{background:var(--acc-d2);color:var(--txt)}
     <div class="modal-ft">
       <button class="btn" style="background:var(--surf);color:var(--txt2);border:1px solid var(--border)" id="modal-cancel-btn">Cancelar</button>
       <button class="btn btn-p" id="modal-save-btn">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MERGE STUDENTS MODAL ══ -->
+<div class="modal-overlay" id="merge-modal-overlay">
+  <div class="modal-box" style="max-width:480px">
+    <div class="modal-hd">
+      <div class="modal-ttl">⇄ Fusionar alumnos</div>
+      <button class="modal-cl" onclick="document.getElementById('merge-modal-overlay').classList.remove('on')">&#10005;</button>
+    </div>
+    <div class="modal-bd">
+      <p style="font-size:12px;color:var(--txt2);margin-bottom:14px;line-height:1.6">Selecciona los dos alumnos a fusionar. Los datos (evaluaciones, nutrición) del alumno a <strong style="color:var(--danger)">eliminar</strong> se copian al alumno que se <strong style="color:var(--green)">conserva</strong>. El alumno eliminado desaparece de la lista.</p>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
+        <div>
+          <label style="font-size:11px;color:var(--danger);font-weight:700;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:5px">🗑 Eliminar (duplicado)</label>
+          <select id="merge-src" style="width:100%;background:var(--card2);border:1px solid var(--danger);border-radius:7px;padding:7px 10px;color:var(--txt);font-size:13px;font-family:Inter,sans-serif"></select>
+        </div>
+        <div>
+          <label style="font-size:11px;color:var(--green);font-weight:700;text-transform:uppercase;letter-spacing:.5px;display:block;margin-bottom:5px">✓ Conservar (principal)</label>
+          <select id="merge-dst" style="width:100%;background:var(--card2);border:1px solid var(--green);border-radius:7px;padding:7px 10px;color:var(--txt);font-size:13px;font-family:Inter,sans-serif"></select>
+        </div>
+      </div>
+      <div id="merge-preview" style="font-size:12px;color:var(--txt2);background:var(--card2);border-radius:8px;padding:10px 12px;min-height:40px"></div>
+    </div>
+    <div class="modal-ft">
+      <button class="btn" style="background:var(--surf);color:var(--txt2);border:1px solid var(--border)" onclick="document.getElementById('merge-modal-overlay').classList.remove('on')">Cancelar</button>
+      <button class="btn" style="background:rgba(200,16,46,.18);color:var(--danger);border:1px solid rgba(200,16,46,.4)" onclick="confirmMerge()">⇄ Fusionar y eliminar duplicado</button>
     </div>
   </div>
 </div>
@@ -1541,11 +1569,98 @@ function backupData(){
   a.click();URL.revokeObjectURL(url);
 }
 
+// ── Fusionar alumnos duplicados ───────────────────────────────────
+function openMergeModal(){
+  var sts=state.students;
+  if(sts.length<2){alert("Necesitas al menos 2 alumnos para fusionar.");return;}
+  var opts=sts.map(function(s){return '<option value="'+s.id+'">'+s.name+(s.appUser?" [APP]":"")+(s.objective?" — "+s.objective:"")+'</option>';}).join("");
+  var src=document.getElementById("merge-src");
+  var dst=document.getElementById("merge-dst");
+  src.innerHTML=opts;
+  dst.innerHTML=opts;
+  // Default dst al segundo para que no sean iguales
+  if(dst.options.length>1)dst.selectedIndex=1;
+  updateMergePreview();
+  src.onchange=updateMergePreview;
+  dst.onchange=updateMergePreview;
+  document.getElementById("merge-modal-overlay").classList.add("on");
+}
+function updateMergePreview(){
+  var srcId=document.getElementById("merge-src").value;
+  var dstId=document.getElementById("merge-dst").value;
+  var prev=document.getElementById("merge-preview");
+  if(srcId===dstId){prev.innerHTML='<span style="color:var(--danger)">⚠ Selecciona dos alumnos diferentes.</span>';return;}
+  var srcS=state.students.find(function(s){return s.id===srcId;})||{};
+  var dstS=state.students.find(function(s){return s.id===dstId;})||{};
+  var srcEvs=lsGet("evals-"+srcId,[]).length;
+  var dstEvs=lsGet("evals-"+dstId,[]).length;
+  prev.innerHTML='<b style="color:var(--danger)">'+srcS.name+'</b> ('+srcEvs+' eval'+((srcEvs!==1)?"es":"es")+') se fusionará en <b style="color:var(--green)">'+dstS.name+'</b> ('+dstEvs+' eval'+((dstEvs!==1)?"es":"es")+').<br>Total después: '+(srcEvs+dstEvs)+' evaluaciones. El perfil de '+srcS.name+' quedará eliminado.';
+}
+function confirmMerge(){
+  var srcId=document.getElementById("merge-src").value;
+  var dstId=document.getElementById("merge-dst").value;
+  if(srcId===dstId){alert("Selecciona dos alumnos diferentes.");return;}
+  var srcS=state.students.find(function(s){return s.id===srcId;})||{};
+  var dstS=state.students.find(function(s){return s.id===dstId;})||{};
+  if(!confirm("¿Seguro? Los datos de \""+srcS.name+"\" pasarán a \""+dstS.name+"\" y \""+srcS.name+"\" quedará eliminado. Esta acción no se puede deshacer."))return;
+  // Transferir evaluaciones
+  var srcEvs=lsGet("evals-"+srcId,[]);
+  var dstEvs=lsGet("evals-"+dstId,[]);
+  if(srcEvs.length){lsSave("evals-"+dstId,dstEvs.concat(srcEvs));}
+  // Transferir nutrición (solo si el destino no tiene)
+  var srcNut=lsGet("nutrition-"+srcId,null);
+  var dstNut=lsGet("nutrition-"+dstId,null);
+  if(srcNut&&!dstNut){lsSave("nutrition-"+dstId,srcNut);}
+  // Transferir metas (goals)
+  var srcGoals=lsGet("goals-"+srcId,null);
+  var dstGoals=lsGet("goals-"+dstId,null);
+  if(srcGoals&&!dstGoals){lsSave("goals-"+dstId,srcGoals);}
+  // Limpiar keys del alumno eliminado
+  localStorage.removeItem(LSK+"evals-"+srcId);
+  localStorage.removeItem(LSK+"nutrition-"+srcId);
+  localStorage.removeItem(LSK+"goals-"+srcId);
+  // Mover datos del perfil (objective, weight, height, etc.) si el destino no los tiene
+  if(srcS.objective&&!dstS.objective)dstS.objective=srcS.objective;
+  if(srcS.months&&!dstS.months)dstS.months=srcS.months;
+  if(srcS.weight&&!dstS.weight)dstS.weight=srcS.weight;
+  if(srcS.height&&!dstS.height)dstS.height=srcS.height;
+  if(srcS.fee&&!dstS.fee)dstS.fee=srcS.fee;
+  if(srcS.tel&&!dstS.tel)dstS.tel=srcS.tel;
+  if(srcS.birthday&&!dstS.birthday)dstS.birthday=srcS.birthday;
+  if(srcS.bodyFat&&!dstS.bodyFat)dstS.bodyFat=srcS.bodyFat;
+  if(srcS.progress&&!dstS.progress)dstS.progress=srcS.progress;
+  if(srcS.lastPayment&&!dstS.lastPayment)dstS.lastPayment=srcS.lastPayment;
+  if(srcS.payStatus&&dstS.payStatus==="Pendiente")dstS.payStatus=srcS.payStatus;
+  // Eliminar alumno fuente y actualizar lista
+  var newList=state.students.filter(function(s){return s.id!==srcId;});
+  var dstIdx=-1;newList.forEach(function(s,i){if(s.id===dstId)dstIdx=i;});
+  if(dstIdx>=0)newList[dstIdx]=dstS;
+  state.students=newList.sort(function(a,b){return(a.name||"").localeCompare(b.name||"");});
+  lsSave("students",state.students);
+  document.getElementById("merge-modal-overlay").classList.remove("on");
+  renderStudents();
+  renderFitStats();
+  alert("✅ Listo. \""+srcS.name+"\" se fusionó en \""+dstS.name+"\".");
+}
+
 // ── localStorage helpers ──────────────────────────────────────────
 var LSK="misEsp_";
 function lsGet(k,d){try{var v=JSON.parse(localStorage.getItem(LSK+k));return v!==null?v:d;}catch(e){return d;}}
 function lsSave(k,v){try{localStorage.setItem(LSK+k,JSON.stringify(v));sbPush(LSK+k,v);}catch(e){}}
 function genId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7);}
+
+// ── Supabase keep-alive (previene pausa automática en 7 días) ──────
+function sbKeepAlive(){
+  var PING_KEY="sb_last_ping";
+  var last=parseInt(localStorage.getItem(PING_KEY)||"0",10);
+  var SIX_DAYS=6*24*60*60*1000;
+  if(Date.now()-last<SIX_DAYS)return;
+  fetch(SB_URL+"/rest/v1/app_data?limit=1&select=key",{headers:SB_H})
+    .then(function(){localStorage.setItem(PING_KEY,Date.now().toString());})
+    .catch(function(){});
+}
+setTimeout(sbKeepAlive,3000);
+setInterval(sbKeepAlive,6*60*60*1000);
 
 // ── Sincronizar TODO el localStorage a Supabase ──
 function syncAllToSupabase(){
@@ -1709,6 +1824,7 @@ var currentStudentId=null,currentWinId=null,currentWinProfile=null;
   function bAll(cls,fn){document.querySelectorAll("."+cls).forEach(function(b){b.addEventListener("click",fn);});}
   bOn("fit-btn-add",function(){try{openAddStudent();}catch(e){alert("Error +Alumno: "+e.message);}});
   bAll("fit-btn-add",function(){try{openAddStudent();}catch(e){alert("Error +Agregar: "+e.message);}});
+  bOn("btn-merge-students",function(){try{openMergeModal();}catch(e){alert("Error Fusionar: "+e.message);}});
   bOn("fit-btn-edit-rev",function(){try{editRevenue("fit");}catch(e){alert("Error editRev: "+e.message);}});
   bAll("fit-btn-add-win",function(){try{addWin("fit");}catch(e){alert("Error addWin: "+e.message);}});
   bOn("modal-x-btn",function(){closeModal();});
