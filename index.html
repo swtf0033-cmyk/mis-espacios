@@ -382,6 +382,19 @@ a.sel-card{display:block;text-decoration:none;color:inherit}
   .row-item{flex-wrap:wrap;gap:8px}
   .row-item .badge{font-size:9px;padding:2px 7px}
   .row-item .row-actions .btn-icon.s-del{display:none}
+  /* Topbar compact */
+  .topbar{padding:0 10px;gap:6px;height:50px}
+  .tb-title{font-size:15px}
+  #sync-status{font-size:9px;padding:3px 7px;max-width:140px}
+  #sync-status-txt{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block}
+  .topbar .btn.btn-c{font-size:9px;padding:4px 8px}
+  .topbar .btn.btn-p{font-size:9px;padding:4px 8px}
+  /* Pagos table scrollable */
+  #pagos-table{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #pagos-table table{min-width:460px}
+  .rt th,.rt td{padding-left:8px!important;font-size:11px}
+  /* Hide Mensualidad column on mobile (col 2) */
+  .rt th:nth-child(2),.rt td:nth-child(2){display:none}
 }
 /* Radio-driven navigation — 100% CSS, cero JavaScript necesario para show/hide */
 #nav-home,#nav-fit,#nav-agency,#nav-personal{display:none}
@@ -1544,15 +1557,32 @@ function syncAllToSupabase(){
     }
   }
   if(!batch.length){alert("No hay datos locales para sincronizar.");return;}
-  setSyncStatus("syncing","Subiendo "+batch.length+" entradas...");
-  fetch(SB_URL+"/rest/v1/app_data",{
-    method:"POST",
-    headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates"}),
-    body:JSON.stringify(batch)
-  }).then(function(r){
-    if(r.ok){setSyncStatus("ok","✓ Subidas "+batch.length+" entradas");}
-    else{r.text().then(function(t){setSyncStatus("err","⚠ Error "+r.status+": "+t.slice(0,60));});}
-  }).catch(function(){setSyncStatus("err","⚠ Sin conexión — intenta más tarde");});
+  var total=batch.length;
+  setSyncStatus("syncing","Subiendo "+total+" entradas...");
+  // Send in chunks of 15 to avoid payload limits
+  var CHUNK=15,chunks=[],done=0,errs=0;
+  for(var ci=0;ci<batch.length;ci+=CHUNK)chunks.push(batch.slice(ci,ci+CHUNK));
+  function sendChunk(idx){
+    if(idx>=chunks.length){
+      setSyncStatus(errs?"err":"ok",errs?"⚠ "+errs+" errores al subir":"✓ Subidas "+total+" entradas");
+      return;
+    }
+    fetch(SB_URL+"/rest/v1/app_data",{
+      method:"POST",
+      headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates"}),
+      body:JSON.stringify(chunks[idx])
+    }).then(function(r){
+      if(!r.ok)errs+=chunks[idx].length;
+      done+=chunks[idx].length;
+      setSyncStatus("syncing","Subidas "+done+"/"+total+"...");
+      sendChunk(idx+1);
+    }).catch(function(){
+      errs+=chunks[idx].length;done+=chunks[idx].length;
+      setSyncStatus("syncing","Subidas "+done+"/"+total+"...");
+      sendChunk(idx+1);
+    });
+  }
+  sendChunk(0);
 }
 
 // ── SHA-256 (para portales) ──
