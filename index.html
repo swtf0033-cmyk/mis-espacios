@@ -1603,23 +1603,28 @@ function confirmMerge(){
   var srcS=state.students.find(function(s){return s.id===srcId;})||{};
   var dstS=state.students.find(function(s){return s.id===dstId;})||{};
   if(!confirm("¿Seguro? Los datos de \""+srcS.name+"\" pasarán a \""+dstS.name+"\" y \""+srcS.name+"\" quedará eliminado. Esta acción no se puede deshacer."))return;
-  // Transferir evaluaciones
+
+  // Pausar auto-sync para que no pise los cambios mientras hacemos el push
+  if(autoSyncInt){clearInterval(autoSyncInt);autoSyncInt=null;}
+
+  // Transferir evaluaciones (sin sbPush individual — batch al final)
   var srcEvs=lsGet("evals-"+srcId,[]);
   var dstEvs=lsGet("evals-"+dstId,[]);
-  if(srcEvs.length){lsSave("evals-"+dstId,dstEvs.concat(srcEvs));}
-  // Transferir nutrición (solo si el destino no tiene)
+  var mergedEvs=dstEvs.concat(srcEvs);
+  localStorage.setItem(LSK+"evals-"+dstId,JSON.stringify(mergedEvs));
+  // Transferir nutrición
   var srcNut=lsGet("nutrition-"+srcId,null);
   var dstNut=lsGet("nutrition-"+dstId,null);
-  if(srcNut&&!dstNut){lsSave("nutrition-"+dstId,srcNut);}
-  // Transferir metas (goals)
+  if(srcNut&&!dstNut){localStorage.setItem(LSK+"nutrition-"+dstId,JSON.stringify(srcNut));}
+  // Transferir metas
   var srcGoals=lsGet("goals-"+srcId,null);
   var dstGoals=lsGet("goals-"+dstId,null);
-  if(srcGoals&&!dstGoals){lsSave("goals-"+dstId,srcGoals);}
-  // Limpiar keys del alumno eliminado
+  if(srcGoals&&!dstGoals){localStorage.setItem(LSK+"goals-"+dstId,JSON.stringify(srcGoals));}
+  // Limpiar keys del alumno eliminado de Supabase (sobrescribir con null-delete enviando key vacía no funciona, así que las borramos del localStorage)
   localStorage.removeItem(LSK+"evals-"+srcId);
   localStorage.removeItem(LSK+"nutrition-"+srcId);
   localStorage.removeItem(LSK+"goals-"+srcId);
-  // Mover datos del perfil (objective, weight, height, etc.) si el destino no los tiene
+  // Mover datos del perfil si el destino no los tiene
   if(srcS.objective&&!dstS.objective)dstS.objective=srcS.objective;
   if(srcS.months&&!dstS.months)dstS.months=srcS.months;
   if(srcS.weight&&!dstS.weight)dstS.weight=srcS.weight;
@@ -1631,16 +1636,44 @@ function confirmMerge(){
   if(srcS.progress&&!dstS.progress)dstS.progress=srcS.progress;
   if(srcS.lastPayment&&!dstS.lastPayment)dstS.lastPayment=srcS.lastPayment;
   if(srcS.payStatus&&dstS.payStatus==="Pendiente")dstS.payStatus=srcS.payStatus;
-  // Eliminar alumno fuente y actualizar lista
+  // Eliminar alumno fuente de la lista
   var newList=state.students.filter(function(s){return s.id!==srcId;});
   var dstIdx=-1;newList.forEach(function(s,i){if(s.id===dstId)dstIdx=i;});
   if(dstIdx>=0)newList[dstIdx]=dstS;
   state.students=newList.sort(function(a,b){return(a.name||"").localeCompare(b.name||"");});
-  lsSave("students",state.students);
+  localStorage.setItem(LSK+"students",JSON.stringify(state.students));
+
+  // Batch push a Supabase: esperar confirmación antes de cerrar
+  var ts=new Date().toISOString();
+  var batch=[{key:LSK+"students",value:state.students,updated_at:ts}];
+  if(mergedEvs.length)batch.push({key:LSK+"evals-"+dstId,value:mergedEvs,updated_at:ts});
+  var srcName=srcS.name,dstName=dstS.name;
+  setSyncStatus("syncing","Guardando fusión...");
   document.getElementById("merge-modal-overlay").classList.remove("on");
   renderStudents();
   renderFitStats();
-  alert("✅ Listo. \""+srcS.name+"\" se fusionó en \""+dstS.name+"\".");
+  fetch(SB_URL+"/rest/v1/app_data",{
+    method:"POST",
+    headers:Object.assign({},SB_H,{"Prefer":"resolution=merge-duplicates","Accept":"application/json"}),
+    body:JSON.stringify(batch)
+  }).then(function(r){
+    if(r.ok||r.status===201||r.status===200){
+      setSyncStatus("ok","✓ Fusión guardada en nube");
+      // Reanudar auto-sync
+      if(!autoSyncInt){autoSyncInt=setInterval(pullAndRefresh,60000);}
+      alert("✅ Listo. \""+srcName+"\" se fusionó en \""+dstName+"\".");
+    } else {
+      r.text().then(function(t){
+        setSyncStatus("err","⚠ Error Supabase: "+t.slice(0,40));
+        if(!autoSyncInt){autoSyncInt=setInterval(pullAndRefresh,60000);}
+        alert("⚠️ Los datos se guardaron localmente pero no en la nube. Usa 'Subir todo' para sincronizar.");
+      });
+    }
+  }).catch(function(e){
+    setSyncStatus("err","⚠ Sin conexión");
+    if(!autoSyncInt){autoSyncInt=setInterval(pullAndRefresh,60000);}
+    alert("⚠️ Los datos se guardaron localmente pero sin conexión. Usa 'Subir todo' cuando tengas red.");
+  });
 }
 
 // ── localStorage helpers ──────────────────────────────────────────
