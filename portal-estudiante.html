@@ -1632,6 +1632,12 @@ function renderDashboard(rms){
       '</div>'+
       '<div style="font-size:9px;color:var(--txt3);margin-top:5px">Te avisamos si no has completado tu ancla a esta hora</div>'+
       (G.handle?'<div style="font-size:10px;color:var(--txt2);margin-top:8px">Nombre en retos: <b style="color:var(--txt)">'+esc(G.handle)+'</b> <span onclick="showHandleModal(null)" style="color:var(--acc);cursor:pointer;font-size:9px">cambiar</span></div>':'<div style="font-size:10px;color:var(--txt2);margin-top:8px"><span onclick="showHandleModal(null)" style="color:var(--acc);cursor:pointer">Configura tu nombre para retos</span></div>')+
+      '<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">'+
+        '<button id="sync-btn" onclick="doSync()" style="width:100%;background:var(--surf);border:1px solid var(--border2);color:var(--txt2);border-radius:6px;padding:10px 14px;font-size:11px;font-family:\'Oswald\',sans-serif;font-weight:700;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px">'+
+          '<span id="sync-ico" style="font-size:14px">🔄</span> Sincronizar datos'+
+        '</button>'+
+        '<div id="sync-ts" style="font-size:9px;color:var(--txt3);text-align:center;margin-top:5px"></div>'+
+      '</div>'+
     '</div>'+
   '</div>';
 
@@ -2912,6 +2918,31 @@ async function checkNotifs(st,ev,calData){
   try{localStorage.setItem(lsKey,JSON.stringify(shown));}catch(e){}
 }
 
+var _lastSync=0;
+async function doSync(){
+  if(!G.sid)return;
+  var btn=document.getElementById("sync-btn");
+  var ico=document.getElementById("sync-ico");
+  var ts=document.getElementById("sync-ts");
+  if(btn)btn.disabled=true;
+  if(ico)ico.textContent="⏳";
+  try{
+    await loadDashboard(G.sid);
+    _lastSync=Date.now();
+    var t=new Date(_lastSync);
+    var hm=t.getHours().toString().padStart(2,"0")+":"+t.getMinutes().toString().padStart(2,"0");
+    var tsEl=document.getElementById("sync-ts");
+    if(tsEl)tsEl.textContent="Última sincronización: "+hm;
+    var icoEl=document.getElementById("sync-ico");if(icoEl)icoEl.textContent="✓";
+    setTimeout(function(){var el2=document.getElementById("sync-ico");if(el2)el2.textContent="🔄";},2000);
+  }catch(e){}
+  var btnEl=document.getElementById("sync-btn");if(btnEl)btnEl.disabled=false;
+}
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible"&&G.sid){
+    if(Date.now()-_lastSync>120000)loadDashboard(G.sid).then(function(){_lastSync=Date.now();}).catch(function(){});
+  }
+});
 (function(){try{var a=JSON.parse(localStorage.getItem("portal_auth")||"{}");if(a&&a.sid)loadDashboard(a.sid);}catch(e){}})();
 document.getElementById("inp-user").addEventListener("keydown",function(e){if(e.key==="Enter")document.getElementById("inp-pass").focus();});
 document.getElementById("inp-pass").addEventListener("keydown",function(e){if(e.key==="Enter")doLogin();});
