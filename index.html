@@ -4921,67 +4921,113 @@ function compareEvals(){
   }).join('');
   var dateLabel1=ev1.fecha||ev1.date||'Evaluación anterior';
   var dateLabel2=ev2.fecha||ev2.date||'Evaluación actual';
+  // Helper: compact row (no bars, just numbers)
+  function cRow(label,v1,v2,unit,lB){
+    var d=delta(v1,v2);
+    var dSign=d!==null?(d>0?'+':''):'';
+    var improved=d!==null&&(lB?d<-0.1:d>0.1);
+    var worsened=d!==null&&(lB?d>0.1:d<-0.1);
+    var dCol=improved?'#15803d':worsened?'#dc2626':'#777';
+    var bg=improved?'#f0fdf4':worsened?'#fef2f2':'transparent';
+    return'<tr style="border-bottom:1px solid #f0f0f0">'
+      +'<td style="padding:4px 0;font-size:10.5px;color:#444;font-weight:600;width:48%">'+label+'</td>'
+      +'<td style="padding:4px 4px;font-size:10px;color:#aaa;text-align:right">'+fmt(v1,unit)+'</td>'
+      +'<td style="padding:4px 0;font-size:11px;font-weight:700;color:#111;text-align:right">'+fmt(v2,unit)+'</td>'
+      +'<td style="padding:4px 0 4px 6px;text-align:right">'
+      +(d!==null?'<span style="background:'+bg+';color:'+dCol+';font-size:9.5px;font-weight:700;padding:2px 6px;border-radius:99px">'+dSign+Math.abs(Math.round(d*10)/10)+' '+unit+'</span>':'<span style="color:#ccc;font-size:9px">—</span>')
+      +'</td></tr>';
+  }
   var html='<!DOCTYPE html><html><head><meta charset="utf-8"><title>Progreso — '+s.name+'</title>'
     +'<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">'
-    +'<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,sans-serif;background:#fafafa;color:#111;font-size:13px;padding:28px;max-width:800px;margin:0 auto}'
-    +'@media print{body{padding:0;background:#fff}@page{margin:12mm;size:A4}}'
-    +'.page-bg{background:#fff;border-radius:16px;padding:28px;box-shadow:0 2px 20px rgba(0,0,0,.06)}'
-    +'.hdr-band{background:#111;border-radius:12px;padding:20px 24px;margin-bottom:20px;display:flex;align-items:center;justify-content:space-between}'
-    +'.brand{font-family:Oswald,sans-serif;font-size:11px;letter-spacing:3px;color:#C8102E;text-transform:uppercase}'
-    +'.sname{font-family:Oswald,sans-serif;font-size:30px;font-weight:700;color:#fff;margin:4px 0 2px;line-height:1}'
-    +'.sub{font-size:11px;color:#888}'
-    +'.dates-box{text-align:right}'
-    +'.date-chip{display:inline-block;padding:4px 10px;border-radius:6px;font-size:10px;font-weight:700;margin-left:6px;font-family:Oswald,sans-serif;letter-spacing:.03em}'
-    +'.chip-prev{background:#333;color:#aaa}'
-    +'.chip-new{background:#C8102E;color:#fff}'
-    +'.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}'
-    +'.sec-title{font-family:Oswald,sans-serif;font-size:12px;font-weight:600;letter-spacing:1.2px;text-transform:uppercase;color:#C8102E;margin:18px 0 10px;display:flex;align-items:center;gap:8px}'
-    +'.sec-title::after{content:"";flex:1;height:1px;background:#eee}'
-    +'.leg{display:flex;gap:16px;margin-bottom:10px;font-size:10px;color:#888}'
-    +'.leg span{display:flex;align-items:center;gap:5px}'
-    +'.leg-prev{width:24px;height:5px;border-radius:2px;background:#ccc;opacity:.6;display:inline-block}'
-    +'.leg-new{width:24px;height:8px;border-radius:3px;background:#16a34a;display:inline-block}'
-    +'.wins-row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}'
-    +'.win-chip{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;font-size:11px;font-weight:700;padding:5px 12px;border-radius:99px}'
-    +'.msg-box{background:linear-gradient(135deg,#111 0%,#1a1a1a 100%);border-radius:12px;padding:16px 20px;margin-top:20px}'
-    +'.msg-box p{font-size:13px;color:#ccc;line-height:1.75}'
-    +'.msg-box strong{color:#C8102E}'
-    +'.foot{text-align:center;margin-top:18px;font-size:9px;color:#ccc;letter-spacing:.05em}'
-    +'</style></head><body><div class="page-bg">'
+    +'<style>'
+    +'*{box-sizing:border-box;margin:0;padding:0}'
+    +'body{font-family:Inter,sans-serif;background:#fff;color:#111;font-size:12px}'
+    +'@page{margin:10mm;size:A4}'
+    +'@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+    +'.wrap{padding:14px 18px;max-width:780px;margin:0 auto}'
+    +'.hdr{background:#111;border-radius:10px;padding:12px 16px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between}'
+    +'.brand{font-family:Oswald,sans-serif;font-size:9px;letter-spacing:3px;color:#C8102E;text-transform:uppercase;margin-bottom:2px}'
+    +'.sname{font-family:Oswald,sans-serif;font-size:24px;font-weight:700;color:#fff;line-height:1}'
+    +'.sub{font-size:9px;color:#888;margin-top:1px}'
+    +'.chip{display:inline-block;padding:3px 9px;border-radius:5px;font-size:9px;font-weight:700;font-family:Oswald,sans-serif}'
+    +'.chip-p{background:#333;color:#aaa}'
+    +'.chip-n{background:#C8102E;color:#fff;margin-top:4px}'
+    +'.wins{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}'
+    +'.wc{background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;font-size:9.5px;font-weight:700;padding:3px 9px;border-radius:99px}'
+    +'.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:10px}'
+    +'.kpi{background:#fff;border:1.5px solid #eee;border-radius:10px;padding:9px 10px;text-align:center;position:relative;overflow:hidden}'
+    +'.kpi-bar{position:absolute;top:0;left:0;right:0;height:3px}'
+    +'.kpi-ico{font-size:16px;margin-bottom:2px}'
+    +'.kpi-lbl{font-size:8px;text-transform:uppercase;letter-spacing:.08em;color:#999;font-weight:700;margin-bottom:4px}'
+    +'.kpi-val{font-family:Oswald,sans-serif;font-size:22px;font-weight:700;color:#111;line-height:1}'
+    +'.kpi-prev{font-size:9px;color:#aaa;margin:2px 0 5px}'
+    +'.kpi-d{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px}'
+    +'.two-col{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:8px}'
+    +'.sec{font-family:Oswald,sans-serif;font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:#C8102E;border-bottom:1.5px solid #C8102E;padding-bottom:3px;margin-bottom:6px}'
+    +'table{width:100%;border-collapse:collapse}'
+    +'.msg{background:#111;border-radius:8px;padding:10px 14px;margin-top:8px}'
+    +'.msg p{font-size:10.5px;color:#ccc;line-height:1.6}'
+    +'.msg strong{color:#C8102E}'
+    +'.foot{text-align:center;margin-top:7px;font-size:8px;color:#bbb}'
+    +'</style></head><body><div class="wrap">'
     // Header
-    +'<div class="hdr-band">'
-    +'<div><div class="brand">INAMOVIBLE · Reporte de Progreso</div>'
+    +'<div class="hdr"><div>'
+    +'<div class="brand">INAMOVIBLE · Reporte de Progreso</div>'
     +'<div class="sname">'+s.name+'</div>'
-    +'<div class="sub">'+(s.objective||'')+(s.months?' · '+s.months+' meses plan':'')+'</div></div>'
-    +'<div class="dates-box"><div class="date-chip chip-prev">'+dateLabel1+'</div><br><div class="date-chip chip-new" style="margin-top:5px">'+dateLabel2+' ★</div></div>'
+    +'<div class="sub">'+(s.objective||'Progreso corporal')+(s.months?' · '+s.months+' meses':'')+'</div>'
+    +'</div><div style="text-align:right"><div class="chip chip-p">'+dateLabel1+'</div><br><div class="chip chip-n">'+dateLabel2+' ★</div></div>'
     +'</div>'
     // Wins
-    +(wins.length?'<div class="wins-row">'+wins.map(function(w){return'<div class="win-chip">✓ '+w+'</div>';}).join('')+'</div>':'')
+    +(wins.length?'<div class="wins">'+wins.map(function(w){return'<div class="wc">✓ '+w+'</div>';}).join('')+'</div>':'')
     // KPI Cards
     +'<div class="kpi-grid">'
-    +kpi('⚖️','Peso',p1,p2,'kg',true)
-    +kpi('🔥','% Grasa',g1,g2,'%',true)
-    +kpi('💪','Masa Magra',mm1,mm2,'kg',false)
-    +kpi('📐','Cintura',ev1.cin,ev2.cin,'cm',true)
+    +[
+      {ico:'⚖️',lbl:'Peso',v1:p1,v2:p2,u:'kg',lB:true},
+      {ico:'🔥',lbl:'% Grasa',v1:g1,v2:g2,u:'%',lB:true},
+      {ico:'💪',lbl:'Masa Magra',v1:mm1,v2:mm2,u:'kg',lB:false},
+      {ico:'📐',lbl:'Cintura',v1:ev1.cin,v2:ev2.cin,u:'cm',lB:true}
+    ].map(function(c){
+      var d=delta(c.v1,c.v2);
+      var imp=d!==null&&(c.lB?d<-0.05:d>0.05);
+      var wrs=d!==null&&(c.lB?d>0.05:d<-0.05);
+      var bc=imp?'#16a34a':wrs?'#dc2626':'#ddd';
+      var dc=imp?'#f0fdf4':wrs?'#fef2f2':'#f5f5f5';
+      var fc=imp?'#15803d':wrs?'#dc2626':'#888';
+      var sign=d!==null?(d>0?'+':''):'';
+      return'<div class="kpi"><div class="kpi-bar" style="background:'+bc+'"></div>'
+        +'<div class="kpi-ico">'+c.ico+'</div>'
+        +'<div class="kpi-lbl">'+c.lbl+'</div>'
+        +'<div class="kpi-val">'+fmt(c.v2,c.u)+'</div>'
+        +'<div class="kpi-prev">antes: '+fmt(c.v1,c.u)+'</div>'
+        +(d!==null?'<div class="kpi-d" style="background:'+dc+';color:'+fc+'">'+(d>0?'▲':'▼')+' '+sign+Math.abs(Math.round(d*10)/10)+' '+c.u+'</div>':'')
+        +'</div>';
+    }).join('')
     +'</div>'
-    // Circumferences
-    +'<div class="sec-title">Medidas circunferenciales</div>'
-    +'<div class="leg"><span><span class="leg-prev"></span> Anterior</span><span><span class="leg-new"></span> Actual (barra = cambio)</span></div>'
-    +mRow('Cintura',ev1.cin,ev2.cin,'cm',true,false)
-    +mRow('Cadera',ev1.cad,ev2.cad,'cm',true,true)
-    +mRow('Pecho',ev1.pecho,ev2.pecho,'cm',false,true)
-    +mRow('Bícep',ev1.bicep,ev2.bicep,'cm',false,false)
-    +mRow('Muslo',ev1.muslo,ev2.muslo,'cm',true,true)
-    +mRow('Glúteo',ev1.glut,ev2.glut,'cm',true,true)
-    +mRow('Pantorrilla',ev1.pant,ev2.pant,'cm',false,true)
-    // Pliegues
-    +(pliegRows?'<div class="sec-title" style="margin-top:16px">Pliegues cutáneos</div>'+pliegRows:'')
-    // IMC comparison
-    +(imc1||imc2?'<div class="sec-title" style="margin-top:16px">Composición adicional</div>'
-    +mRow('IMC',imc1,imc2,'',true,false)
-    +mRow('Masa magra',mm1,mm2,'kg',false,false):'')
+    // Two columns: Circunferencias | Pliegues
+    +'<div class="two-col">'
+    // Col 1: Circumferences
+    +'<div><div class="sec">Medidas circunferenciales</div>'
+    +'<div style="font-size:8.5px;color:#aaa;margin-bottom:4px">Anterior &nbsp;·&nbsp; Actual &nbsp;·&nbsp; Cambio</div>'
+    +'<table>'
+    +cRow('Cintura',ev1.cin,ev2.cin,'cm',true)
+    +cRow('Cadera',ev1.cad,ev2.cad,'cm',true)
+    +cRow('Pecho',ev1.pecho,ev2.pecho,'cm',false)
+    +cRow('Bícep',ev1.bicep,ev2.bicep,'cm',false)
+    +cRow('Muslo',ev1.muslo,ev2.muslo,'cm',true)
+    +cRow('Glúteo',ev1.glut,ev2.glut,'cm',true)
+    +cRow('Pantorrilla',ev1.pant,ev2.pant,'cm',false)
+    +(imc1||imc2?cRow('IMC',imc1,imc2,'',true):'')
+    +'</table></div>'
+    // Col 2: Pliegues
+    +(pliegRows?'<div><div class="sec">Pliegues cutáneos</div>'
+    +'<div style="font-size:8.5px;color:#aaa;margin-bottom:4px">Anterior &nbsp;·&nbsp; Actual &nbsp;·&nbsp; Cambio</div>'
+    +'<table>'+PLNM.map(function(nm,i){
+      var n=i+1;var a=plAvg(ev1,n),b=plAvg(ev2,n);
+      return(a!=null||b!=null)?cRow(nm,a,b,'mm',true):'';
+    }).join('')+'</table></div>':'<div></div>')
+    +'</div>'
     // Message
-    +'<div class="msg-box"><p>'+msg+'<br><strong>Próxima evaluación:</strong> el seguimiento constante es la herramienta más poderosa del proceso.</p></div>'
+    +'<div class="msg"><p>'+msg+' &nbsp;<strong>Próxima evaluación:</strong> el seguimiento constante es la herramienta más poderosa del proceso.</p></div>'
     +'<div class="foot">Generado por Mis Espacios INAMOVIBLE &nbsp;·&nbsp; '+new Date().toLocaleDateString("es-CO")+'</div>'
     +'</div></body></html>';
   var w=window.open("","_blank","width=860,height=1000");
